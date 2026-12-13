@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from PIL import Image
+from PIL import Image, ImageDraw, ImageFont
 from PyQt6.QtCore import QRect, QSize, Qt, QTimer
 from PyQt6.QtGui import QImage, QPainter, QPixmap
 from PyQt6.QtWidgets import (
@@ -12,11 +12,17 @@ from PyQt6.QtWidgets import (
 )
 from qfluentwidgets import BodyLabel, ComboBox, FluentWidget, LineEdit, PrimaryPushButton
 
+from nightreign_overlay.plugins.map_detect.bridge import latest_pattern
 from nightreign_overlay.plugins.map_detect.detector import (
     MapDetector,
     MapPatternMatchResult,
     get_poi_image,
     poi_key_for,
+)
+from nightreign_overlay.plugins.map_detect.gaol_labels import (
+    gaol_boss_name,
+    is_gaol_type,
+    load_gaol_bosses,
 )
 from nightreign_overlay.plugins.map_detect.image_utils import draw_icon
 from nightreign_overlay.plugins.map_detect.map_id_model import MapIdListModel
@@ -57,6 +63,8 @@ class MapBrowserWindow(FluentWidget):
         super().__init__(parent)
         self.setMicaEffectEnabled(False)
         self._tr = tr
+        self._language = language
+        self._gaol_bosses = load_gaol_bosses(game_version)
         self.setWindowTitle(tr("settings.browser.window_title"))
         self.resize(599, 700)
         self.setMinimumSize(560, 500)
@@ -116,6 +124,14 @@ class MapBrowserWindow(FluentWidget):
         self.nightlord.currentIndexChanged.connect(self._refresh_ids)
         self.map_id.activated.connect(self._browse_selection)
         self._refresh_ids()
+        QTimer.singleShot(0, self._use_bridge_pattern)
+
+    def _use_bridge_pattern(self) -> None:
+        pattern_id = latest_pattern()
+        if pattern_id is None:
+            return
+        self.input.setText(str(pattern_id))
+        self.browse()
 
     def _refresh_ids(self) -> None:
         terrain = self.terrain.currentData()
@@ -157,11 +173,30 @@ class MapBrowserWindow(FluentWidget):
             with Image.open(get_data_path("icons/prison.png")) as source:
                 prison = source.convert("RGBA")
             prison.thumbnail((_PRISON_MARKER_SIZE, _PRISON_MARKER_SIZE), Image.Resampling.LANCZOS)
+            draw = ImageDraw.Draw(bg)
+            try:
+                label_font = ImageFont.truetype(
+                    get_data_path("fonts/SourceHanSansSC-Normal.otf"), 15
+                )
+            except OSError:
+                label_font = ImageFont.load_default()
             for pos, construct in pattern.constructions():
-                if construct.type // 10 in (4650, 4660, 4670, 4680):
+                if construct.is_display and is_gaol_type(construct.type):
                     x = int(pos[0] * size[0] / 750 - prison.width / 2)
                     y = int(pos[1] * size[1] / 750 - prison.height / 2)
                     bg.alpha_composite(prison, (x, y))
+                    boss = gaol_boss_name(
+                        self._gaol_bosses, construct.type, self._language
+                    )
+                    if boss:
+                        draw.text(
+                            (x + prison.width + 3, y - 1),
+                            boss,
+                            font=label_font,
+                            fill=(255, 220, 150, 255),
+                            stroke_width=2,
+                            stroke_fill=(0, 0, 0, 255),
+                        )
 
             # Draw all POIs first, so the map information layer remains readable above them.
             for pos, construct in pattern.constructions():

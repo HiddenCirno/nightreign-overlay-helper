@@ -25,6 +25,8 @@ from nightreign_overlay.plugins.capture.api import CaptureApi, FrameCaptured, cr
 from nightreign_overlay.plugins.day_timer.api import DayStarted
 from nightreign_overlay.plugins.input.api import HotkeyApi, HotkeyBinding
 from nightreign_overlay.plugins.map_detect.api import MapRecognitionApi
+from nightreign_overlay.plugins.map_detect.bridge import latest_pattern
+from nightreign_overlay.plugins.map_detect.bridge import start as start_bridge
 from nightreign_overlay.plugins.map_detect.browser import MapBrowserWindow
 from nightreign_overlay.plugins.map_detect.config import MapDetectConfig, MapDetectionSettings
 from nightreign_overlay.plugins.map_detect.controls import MapControlsOverlay
@@ -123,6 +125,8 @@ class MapDetectPlugin(Plugin):
     _force_display_text_changed = pyqtSignal(str)
 
     def on_load(self) -> None:
+        status = start_bridge()
+        self.ctx.log.info("Pattern bridge: %s", status)
         self.config = self.ctx.config(MapDetectConfig)
         self._game_version = self.config.game_version.value
         self._window_config = self.ctx.config(OverlayConfig, "window")
@@ -1013,18 +1017,47 @@ class MapDetectPlugin(Plugin):
                     job.settings.map_stability_change_threshold,
                     job.settings.map_stability_duration,
                 ):
-                    self._submit(
-                        _Job(
-                            self._generation,
-                            job.region,
-                            result.img,
-                            False,
-                            job.settings,
-                            job.topk,
-                            "terrain",
-                            captured_at=job.captured_at,
+                    bridge_id = latest_pattern()
+                    bridge_pattern = None
+                    if bridge_id is not None and self._detector is not None:
+                        bridge_pattern = next(
+                            (p for p in self._detector.info.patterns if p.id == bridge_id),
+                            None,
                         )
-                    )
+                    if bridge_pattern is not None:
+                        # The Kimi pattern is authoritative; skip visual
+                        # terrain/nightlord matching and draw that pattern.
+                        self._flag = MatchFlag.FALSE
+                        self._stability.reset()
+                        self._overlay.set_map_region(QRect(*job.region))
+                        self._submit(
+                            _Job(
+                                self._generation,
+                                job.region,
+                                result.img,
+                                False,
+                                job.settings,
+                                job.topk,
+                                "draw",
+                                captured_at=job.captured_at,
+                                earth_shifting=bridge_pattern.earth_shifting,
+                                nightlord=bridge_pattern.nightlord,
+                                pattern_ids=(bridge_pattern.id,),
+                            )
+                        )
+                    else:
+                        self._submit(
+                            _Job(
+                                self._generation,
+                                job.region,
+                                result.img,
+                                False,
+                                job.settings,
+                                job.topk,
+                                "terrain",
+                                captured_at=job.captured_at,
+                            )
+                        )
         elif job.stage == "terrain":
             if result.earth_shifting is not None:
                 self._flag = MatchFlag.FALSE

@@ -16,6 +16,11 @@ from PIL import Image
 from nightreign_overlay.core.images import read_cv2_image
 from nightreign_overlay.core.log import get_logger
 from nightreign_overlay.plugins.map_detect.config import MapDetectionSettings
+from nightreign_overlay.plugins.map_detect.gaol_labels import (
+    gaol_boss_name,
+    is_gaol_type,
+    load_gaol_bosses,
+)
 from nightreign_overlay.plugins.map_detect.image_utils import (
     align_image,
     draw_icon,
@@ -463,6 +468,7 @@ class MapDetector:
         self._tr = lambda key, **kwargs: localized.tr("map_detect", key, **kwargs)
         # 地图信息
         self.info = load_default_map_info(localized.language, game_version)
+        self._gaol_bosses = load_gaol_bosses(game_version)
         self._treasure_positions = load_treasure_positions(get_data_path("csv/treasure_positions.csv"))
         self._terrain_ids = terrain_ids(game_version)
 
@@ -1019,6 +1025,7 @@ class MapDetector:
         ]
 
         night_circle_icon = open_with_draw_size("icons/night_circle.png", (112, 112))
+        prison_icon = open_with_draw_size("icons/prison.png", (19, 19))
 
         main_castle_upperfloor_pos = scale_size((328, 409))
         main_castle_basement_pos = scale_size((355, 409))
@@ -1127,7 +1134,14 @@ class MapDetector:
 
             # boss
             if self.info.is_boss_type(ctype):
-                name = get_name(ctype) or (self._tr("drawing.unknown_boss") if self.info.categories else "")
+                gaol_name = (
+                    gaol_boss_name(self._gaol_bosses, ctype, self.language)
+                    if is_gaol_type(ctype) and construct.is_display
+                    else None
+                )
+                name = gaol_name or get_name(ctype) or (
+                    self._tr("drawing.unknown_boss") if self.info.categories else ""
+                )
                 if (
                     construct.pos_index in (756, 2756)
                     if self.info.categories
@@ -1146,12 +1160,21 @@ class MapDetector:
                     name = self._tr("drawing.basement", name=name)
                 else:
                     y += scale_size(15)
-                    boss_icon = self.info.categories.boss_icons.get(ctype) if self.info.categories else None
-                    if boss_icon == "boss1" or ctype in boss1_ctypes:
-                        icons.append(((x, y - scale_size(20)), boss1_icon))
-                    elif boss_icon == "boss2" or ctype in boss2_ctypes:
-                        icons.append(((x, y - scale_size(20)), boss2_icon))
+                    if gaol_name:
+                        icons.append(((x, y - scale_size(20)), prison_icon))
+                    else:
+                        boss_icon = (
+                            self.info.categories.boss_icons.get(ctype)
+                            if self.info.categories
+                            else None
+                        )
+                        if boss_icon == "boss1" or ctype in boss1_ctypes:
+                            icons.append(((x, y - scale_size(20)), boss1_icon))
+                        elif boss_icon == "boss2" or ctype in boss2_ctypes:
+                            icons.append(((x, y - scale_size(20)), boss2_icon))
                 color = (255, 255, 255, 255) if not construct.is_underground else (200, 200, 255, 255)
+                if gaol_name:
+                    color = (255, 220, 150, 255)
                 if name:
                     texts.append(
                         (
