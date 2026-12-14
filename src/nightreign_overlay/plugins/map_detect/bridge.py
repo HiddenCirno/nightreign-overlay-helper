@@ -153,6 +153,48 @@ def latest() -> dict[str, Any] | None:
         return dict(_latest) if _latest is not None else None
 
 
+def latest_extra() -> dict[str, str]:
+    """Flatten the latest ``extra`` array into a key/value mapping."""
+    with _lock:
+        payload = dict(_latest) if _latest is not None else None
+    if payload is None or not payload.get("valid"):
+        return {}
+    items = payload.get("extra", [])
+    if not isinstance(items, list):
+        return {}
+    return {
+        str(item["key"]): str(item.get("value", ""))
+        for item in items
+        if isinstance(item, dict) and "key" in item
+    }
+
+
+def game_state() -> dict[str, bool | int | None]:
+    """Kimi DamageMeter pause state carried in ``extra``.
+
+    ``None`` means the plugin has not reported that field yet; callers must
+    not treat it as ``False``.
+    """
+    extra = latest_extra()
+
+    def flag(key: str) -> bool | None:
+        value = extra.get(key)
+        return None if value is None else value == "1"
+
+    def seconds(key: str) -> int | None:
+        try:
+            return int(extra[key])
+        except (KeyError, ValueError):
+            return None
+
+    return {
+        "ring_paused": flag("game.ring_paused"),
+        "ring_seconds": seconds("game.ring_pause_seconds"),
+        "game_paused": flag("game.paused"),
+        "game_seconds": seconds("game.pause_seconds"),
+    }
+
+
 def latest_pattern(max_age: float = 10.0) -> int | None:
     with _lock:
         payload = _latest

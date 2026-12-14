@@ -43,7 +43,12 @@ def test_pattern_bridge_roundtrip() -> None:
             "valid": True,
             "source": "kimi-log",
             "updated_at": 1,
-            "extra": [{"key": "log_path", "value": "x"}],
+            "extra": [
+                {"key": "log_path", "value": "x"},
+                {"key": "game.ring_paused", "value": "1"},
+                {"key": "game.ring_pause_seconds", "value": "450"},
+                {"key": "game.paused", "value": "0"},
+            ],
         }
     )
     connection = http.client.HTTPConnection("127.0.0.1", port, timeout=2)
@@ -64,6 +69,13 @@ def test_pattern_bridge_roundtrip() -> None:
     assert payload["pattern_id"] == 3318
     assert payload["extra"][0]["key"] == "log_path"
     assert bridge.latest_pattern() == 3318
+    assert bridge.latest_extra()["game.ring_paused"] == "1"
+    assert bridge.game_state() == {
+        "ring_paused": True,
+        "ring_seconds": 450,
+        "game_paused": False,
+        "game_seconds": None,
+    }
 
     connection.close()
     bridge.stop()
