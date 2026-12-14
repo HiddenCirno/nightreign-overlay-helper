@@ -1,0 +1,23 @@
+[package]
+name = "nightreign_pattern_bridge"
+version = "0.3.0"
+edition = "2021"
+description = "Expose the current Nightreign MMV219 map pattern to a local bridge"
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+windows-sys = { version = "0.101", features = [
+  "Win32_Foundation",
+  "Win32_Security",
+  "Win32_System_LibraryLoader",
+  "Win32_System_Threading",
+] }
+
+[profile.release]
+panic = "abort"
+opt-level = 3
+lto = true
+codegen-units = 1
+strip = "symbols"

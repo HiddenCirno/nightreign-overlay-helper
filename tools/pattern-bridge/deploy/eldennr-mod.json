@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "id": "nightreign-pattern-bridge",
+  "name": "Nightreign Pattern Bridge",
+  "version": "0.3.0",
+  "components": [
+    {
+      "id": "native",
+      "name": "Nightreign Pattern Bridge",
+      "kind": "native",
+      "relativeRoot": "NightreignPatternBridge.dll",
+      "required": false,
+      "order": 0
+    }
+  ],
+  "incompatibleWith": []
+}

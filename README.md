@@ -12,6 +12,21 @@
 
 当前版本在 [`main`](https://github.com/NeuraXmy/nightreign-overlay-helper/tree/main) 分支开发（原 `rewrite` 分支）。旧版主线已迁移至 [`legacy`](https://github.com/NeuraXmy/nightreign-overlay-helper/tree/legacy)（原 `main`），旧版开发分支已迁移至 [`legacy-dev`](https://github.com/NeuraXmy/nightreign-overlay-helper/tree/legacy-dev)（原 `dev`）。维护旧版的 fork 请从 `legacy` 或 `legacy-dev` 同步；`main` 现在对应新版代码。
 
+## 本分支改动（HiddenCirno fork）
+
+本分支在上游 **v1.1.0** 基础上增加了基米整合包（Kimi 2.8.0 / MMV-2.19）数据桥接，许可证仍为 **AGPL-3.0-only**：
+
+- **地图 pattern 直连**：注入插件 `NightreignPatternBridge.dll` 从基米 MMV219 日志读取当前 `pattern_id`，通过本机 HTTP 桥传给悬浮工具。地图识别在通过全图与稳定性检查后优先使用桥接结果，桥缺失/过期时自动回退原有视觉识别和手动筛选。优先级为 `手动 > 桥接 > 视觉`。
+- **双通道桥**：`/api/pattern`（变化 + 5 秒保活）与 `/api/game`（1 秒暂停状态）使用独立状态、时间戳和新鲜度。暂停通道不会覆盖地图通道，地图通道也不会覆盖暂停状态。
+- **封印监牢 Boss**：地图悬浮窗与「查询指定地图」绘制当前 7 个监牢的监狱图标，并按基米 2.8.0 官方名称显示 Boss；翻译取自基米 `battle-records/names.en.json` 与实际战斗记录，例如 `失乡骑士们`、`石肤众王`、`守墓斗士`、`混种集团`、`结晶人们`、`诺克斯战士们`。
+- **暂停冻结缩圈计时**：基米 DamageMeter 的「暂停游戏 / 暂停缩圈」状态经 `/api/game` 传入后，`day_timer` 冻结本地倒计时状态机；恢复时把暂停时长补回。暂停状态过期或缺失时视为未知并恢复走秒，不回退视觉识别。
+
+插件源码副本随本仓库分发于 [`tools/pattern-bridge/`](tools/pattern-bridge/)；编译后的 DLL 和基米启动器可导入的 ZIP 位于
+[`HiddenCirno/NRTools`](https://github.com/HiddenCirno/NRTools/tree/main/pattern-bridge) 的 `pattern-bridge/plugin/dist/`。0.3.0 的 DLL SHA-256 为
+`d4789cff83ddc9b394b62ee2dc700d7f8d9afafb5a159c4f75a0e8c5fee5c489`。
+
+本分支的修改同样按 AGPL-3.0-only 发布；再分发时请保留上游版权、许可证文本和对应源码入口。
+
 ## 功能
 
 - **缩圈计时**：识别每天开始时的 DAY I / DAY II / DAY III 图标或其弹出的音效，自动在悬浮窗显示缩圈倒计时，也可用快捷键手动计时。

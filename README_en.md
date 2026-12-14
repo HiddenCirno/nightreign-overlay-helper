@@ -12,6 +12,21 @@ Developed and translated with assistance from **GPT-6.1-Sol**.
 
 The current version is developed on [`main`](https://github.com/NeuraXmy/nightreign-overlay-helper/tree/main), formerly `rewrite`. The legacy main branch has moved to [`legacy`](https://github.com/NeuraXmy/nightreign-overlay-helper/tree/legacy), formerly `main`, and the legacy development branch has moved to [`legacy-dev`](https://github.com/NeuraXmy/nightreign-overlay-helper/tree/legacy-dev), formerly `dev`. Forks maintaining the legacy version should sync from `legacy` or `legacy-dev`; `main` now contains the new version.
 
+## Fork changes (HiddenCirno)
+
+This fork is based on upstream **v1.1.0** and adds a local data bridge for the Kimi Order Pack (Kimi 2.8.0 / MMV-2.19). The license remains **AGPL-3.0-only**.
+
+- **Direct map pattern**: the injected `NightreignPatternBridge.dll` reads the current `pattern_id` from Kimi's MMV219 log and sends it to the overlay over loopback HTTP. Map recognition prefers the bridged pattern after the full-map stability check, and falls back to screenshot recognition and manual selection when the bridge is absent or stale. Priority: `manual > bridge > vision`.
+- **Two isolated channels**: `/api/pattern` (change + 5 s keepalive) and `/api/game` (1 s pause state) keep separate stores, timestamps, and freshness windows. Neither channel overwrites the other.
+- **Sealed gaol bosses**: the map overlay and manual browser draw the seven active prison icons and show official Kimi 2.8.0 boss names, e.g. `失乡骑士们` (Banished Knights), `石肤众王` (Stoneskin Lords), `守墓斗士` (Grave Warden Duelist), `混种集团` (Beastly Brigade), `结晶人们` (Crystalians), `诺克斯战士们` (Nox Warriors).
+- **Pause-aware circle timer**: the overlay's `day_timer` freezes its local countdown state machine while Kimi's "pause game" or "pause ring shrink" is active, and adds the paused duration back on resume. Stale or missing pause state is treated as unknown and the timer resumes; vision recognition is never used as a pause fallback.
+
+The plugin source copy is vendored at [`tools/pattern-bridge/`](tools/pattern-bridge/). The compiled DLL and the launcher-importable ZIP live in
+[`HiddenCirno/NRTools`](https://github.com/HiddenCirno/NRTools/tree/main/pattern-bridge) under `pattern-bridge/plugin/dist/`. The v0.3.0 DLL SHA-256 is
+`d4789cff83ddc9b394b62ee2dc700d7f8d9afafb5a159c4f75a0e8c5fee5c489`.
+
+These fork changes are also released under AGPL-3.0-only. Keep the upstream notices, license text, and corresponding-source entry when redistributing.
+
 ## Features
 
 - **Circle Timer**: Recognizes the DAY I / DAY II / DAY III banner or the sound that plays when it appears, then shows a circle countdown in the overlay. You can also start timing manually with shortcuts.
