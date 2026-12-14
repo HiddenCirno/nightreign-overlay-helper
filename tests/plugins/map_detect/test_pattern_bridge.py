@@ -18,14 +18,15 @@ from nightreign_overlay.plugins.map_detect.gaol_labels import (
 def test_gaol_boss_mapping() -> None:
     bosses = load_gaol_bosses("mmv_2_19")
     assert is_gaol_type(46603)
-    assert gaol_boss_name(bosses, 46603, "zh_CN") == "石肤领主"
+    assert gaol_boss_name(bosses, 46603, "zh_CN") == "石肤众王"
     assert gaol_boss_name(bosses, 46603, "en_US") == "Stoneskin Lords"
+    assert gaol_boss_name(bosses, 46604, "zh_CN") == "失乡骑士们"
     assert gaol_boss_name(bosses, 46606, "zh_CN") == "猎犬骑士"
 
 
 def test_detector_loads_gaol_bosses() -> None:
     detector = MapDetector(language="zh_CN", game_version="mmv_2_19")
-    assert detector._gaol_bosses[(4660, 3)] == ("Stoneskin Lords", "石肤领主")
+    assert detector._gaol_bosses[(4660, 3)] == ("Stoneskin Lords", "石肤众王")
     assert detector.language == "zh_CN"
 
 
