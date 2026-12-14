@@ -83,7 +83,7 @@ Boss 点位与地图绘制中的普通 Boss 名称使用相同类型条件：`45
 
 NRTools 的 `NightreignPatternBridge.dll` 从基米 MMV219 日志读取当前 `pattern_id`，POST 到 `127.0.0.1:38999/api/pattern`。地图插件在启动时拉起本地 `ThreadingHTTPServer`，自动识别在通过全图与稳定性检查后优先查询桥接值；命中当前版本目录中的地图 ID 时直接进入绘制，跳过地形与夜王的视觉求解。桥接缺失、非法或 10 秒未更新时回退到原有视觉识别。「查询指定地图」窗口打开时也会自动填入最新桥接 ID。
 
-协议为 `{"schema":1,"pattern_id":3318,"valid":true,"source":"kimi-log","updated_at":...,"extra":[...]}`；`extra` 是扩展数组，当前包含 `game.ring_paused`、`game.ring_pause_seconds`、`game.paused`、`game.pause_seconds` 等基米 DamageMeter 暂停状态，`bridge.game_state()` 可直接读取。设置环境变量 `NIGHTREIGN_BRIDGE_TOKEN` 可要求插件携带同名 `X-Bridge-Token` 请求头。
+协议按用途拆成两个互不覆盖的通道：`/api/pattern` 返回 `{"schema":1,"pattern_id":3318,"valid":true,"source":"kimi-log","updated_at":...,"extra":[...]}`，`/api/game` 返回 `{"available":true,"ring_paused":true,"ring_seconds":450,"game_paused":false,"game_seconds":null,"session":...}`。暂停通道由 1 秒心跳驱动，新鲜度约 2.5 秒；地图通道由变化和 5 秒保活驱动，新鲜度约 10 秒。设置环境变量 `NIGHTREIGN_BRIDGE_TOKEN` 可要求插件携带同名 `X-Bridge-Token` 请求头。
 
 `gaol_bosses.csv` 按 `tile/variation` 映射封印监牢的 Boss 名称。地图悬浮窗与「查询指定地图」对 `is_display` 的 `4650/4660/4670/4680` 类型绘制监狱图标，并显示当前语言的 Boss 名。
 

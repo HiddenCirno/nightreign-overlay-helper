@@ -34,6 +34,7 @@ from nightreign_overlay.plugins.hud.api import HudApi
 from nightreign_overlay.plugins.hud.plugin import HudPlugin
 from nightreign_overlay.plugins.input.api import HotkeyApi, HotkeyBinding, InputDevice
 from nightreign_overlay.plugins.input.plugin import InputPlugin
+from nightreign_overlay.plugins.map_detect.api import GamePauseState
 from nightreign_overlay.plugins.region import plugin as region_plugin
 from nightreign_overlay.plugins.region.api import RegionApi, RegionTarget
 from nightreign_overlay.plugins.region.plugin import RegionPlugin
@@ -203,6 +204,38 @@ def _timer_plugin(
     clock = [1000.0]
     monkeypatch.setattr(day_timer_plugin.time, "monotonic", lambda: clock[0])
     return plugin, clock
+
+
+class _FakePauseApi:
+    state: GamePauseState | None = None
+
+    def pause_state(self) -> GamePauseState | None:
+        return self.state
+
+
+def test_bridge_pause_freezes_and_resumes_circle_countdown(
+    store: ConfigStore, qapp: QApplication, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    plugin, clock = _timer_plugin(store, tmp_path, monkeypatch)
+    pause = _FakePauseApi()
+    plugin._pause_api = pause
+    plugin._start_day(1)
+    clock[0] += 10
+    plugin._update_timer()
+    assert clock[0] - plugin._phase_started == pytest.approx(10)
+
+    pause.state = GamePauseState(False, None, True, None, "s")
+    plugin._update_timer()
+    paused_at = clock[0]
+    clock[0] += 100
+    plugin._update_timer()
+    assert plugin._pause_started == paused_at
+    assert plugin._phase_started == pytest.approx(1000)
+
+    pause.state = GamePauseState(False, None, False, None, "s")
+    plugin._update_timer()
+    assert plugin._pause_started is None
+    assert clock[0] - plugin._phase_started == pytest.approx(10)
 
 
 def test_next_day_cycles_like_legacy_and_logs_the_source(

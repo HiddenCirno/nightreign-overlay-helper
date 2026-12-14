@@ -24,7 +24,12 @@ from nightreign_overlay.plugin import Plugin, PluginKind, PluginManifest
 from nightreign_overlay.plugins.capture.api import CaptureApi, FrameCaptured, crop_rgb, normalize_image
 from nightreign_overlay.plugins.day_timer.api import DayStarted
 from nightreign_overlay.plugins.input.api import HotkeyApi, HotkeyBinding
-from nightreign_overlay.plugins.map_detect.api import MapRecognitionApi
+from nightreign_overlay.plugins.map_detect.api import (
+    GamePauseState,
+    MapRecognitionApi,
+    PauseStateApi,
+)
+from nightreign_overlay.plugins.map_detect.bridge import game_state as bridge_game_state
 from nightreign_overlay.plugins.map_detect.bridge import latest_pattern
 from nightreign_overlay.plugins.map_detect.bridge import start as start_bridge
 from nightreign_overlay.plugins.map_detect.browser import MapBrowserWindow
@@ -109,6 +114,20 @@ class _RecognitionService(MapRecognitionApi):
             self._plugin._active
             and not self._plugin._manual_filtering
             and self._plugin._flag != MatchFlag.FALSE
+        )
+
+
+class _PauseService(PauseStateApi):
+    def pause_state(self) -> GamePauseState | None:
+        state = bridge_game_state()
+        if state is None:
+            return None
+        return GamePauseState(
+            ring_paused=state.get("ring_paused"),
+            ring_seconds=state.get("ring_seconds"),
+            game_paused=state.get("game_paused"),
+            game_seconds=state.get("game_seconds"),
+            session=state.get("session"),
         )
 
 
@@ -203,6 +222,7 @@ class MapDetectPlugin(Plugin):
         self._executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="map-detect")
         self.ctx.on_cleanup(self._stop_worker)
         self.ctx.provide(MapRecognitionApi, _RecognitionService(self))
+        self.ctx.provide(PauseStateApi, _PauseService())
         self.ctx.subscribe(DayStarted, self._on_day_started)
         self.ctx.subscribe(FrameCaptured, self._on_frame)
         hotkeys = self.ctx.services.require(HotkeyApi)

@@ -37,7 +37,11 @@ from nightreign_overlay.plugins.day_timer.config import DayTimerConfig
 from nightreign_overlay.plugins.day_timer.detector import DayDetector
 from nightreign_overlay.plugins.hud.api import HudApi
 from nightreign_overlay.plugins.input.api import HotkeyApi, HotkeyBinding
-from nightreign_overlay.plugins.map_detect.api import MapRecognitionApi
+from nightreign_overlay.plugins.map_detect.api import (
+    GamePauseState,
+    MapRecognitionApi,
+    PauseStateApi,
+)
 from nightreign_overlay.plugins.region.api import RegionApi, RegionStatus
 from nightreign_overlay.ui.components import (
     ConfigChoiceCard,
@@ -159,7 +163,7 @@ class DayTimerPlugin(Plugin):
         kind=PluginKind.FEATURE,
         icon="STOP_WATCH",
         requires=("capture", "hud", "input", "region", "audio"),
-        optional=("audio_capture",),
+        optional=("audio_capture", "map_detect"),
         order=0,
     )
 
@@ -171,6 +175,8 @@ class DayTimerPlugin(Plugin):
         self._phase_started: float | None = None
         self._detector: DayDetector | None = None
         self._audio_detector: DayAudioDetector | None = None
+        self._pause_api: PauseStateApi | None = None
+        self._pause_started: float | None = None
         self._audio_stream: AudioCaptureApi | None = None
         self._image_stream: CaptureApi | None = None
         self._last_image_at = -float("inf")
@@ -196,6 +202,7 @@ class DayTimerPlugin(Plugin):
         self.ctx.provide(DayTimerApi, _DayTimerService(self))
         self.ctx.subscribe(FrameCaptured, self._on_frame)
         self.ctx.subscribe(AudioCaptured, self._on_audio)
+        self._pause_api = self.ctx.services.get(PauseStateApi)
         self.ctx.services.serviceChanged.connect(self._service_changed)
         self.ctx.on_cleanup(lambda: self.ctx.services.serviceChanged.disconnect(self._service_changed))
         self.ctx.on_cleanup(self._release_detection_streams)
@@ -209,6 +216,8 @@ class DayTimerPlugin(Plugin):
         self._release_detection_streams()
         self._audio.reset()
         self.day = self.phase = self._phase_started = None
+        self._pause_api = None
+        self._pause_started = None
         self._hud = None
         self._progress.clear()
         self._detector = None
@@ -226,6 +235,8 @@ class DayTimerPlugin(Plugin):
     def _service_changed(self, api: type) -> None:
         if api is AudioCaptureApi:
             self._sync_detection_streams()
+        elif api is PauseStateApi:
+            self._pause_api = self.ctx.services.get(PauseStateApi)
 
     def _sync_detection_streams(self, _value: object = None) -> None:
         method = self.config.detection_method.value
@@ -390,6 +401,7 @@ class DayTimerPlugin(Plugin):
             and time.monotonic() - self._phase_started < _BANNER_REFRESH_SECONDS
         ):
             self._phase_started = time.monotonic()
+            self._pause_started = None
             self.ctx.publish(DayStarted(day))
             if source == "audio" or self._last_detection_source != source:
                 self.ctx.log.info("Day %d refreshed by %s detection.", day, source)
@@ -423,6 +435,7 @@ class DayTimerPlugin(Plugin):
         self.day = day
         self.phase = _initial_phase(day)
         self._phase_started = time.monotonic()
+        self._pause_started = None
         self.ctx.publish(DayStarted(day))
         self.ctx.publish(DayPhaseChanged(self.day, self.phase))
         self._update_timer()
@@ -463,12 +476,35 @@ class DayTimerPlugin(Plugin):
             self.ctx.log.info("Phase back to %s.", self.phase.name)
             self.ctx.publish(DayPhaseChanged(self.day, self.phase))
 
+    def _pause_clock(self, now: float) -> float:
+        """Freeze the countdown while the bridge reports a party pause.
+
+        Returns the clock value phase math should use.  The bridge only
+        provides edges; the elapsed pause is accumulated locally so a late
+        poll never introduces a growing error.
+        """
+        state: GamePauseState | None = (
+            self._pause_api.pause_state() if self._pause_api is not None else None
+        )
+        frozen = bool(state is not None and state.frozen)
+        if frozen:
+            if self._pause_started is None:
+                self._pause_started = now
+                self.ctx.log.info("Circle countdown paused by game bridge.")
+        elif self._pause_started is not None:
+            paused_for = now - self._pause_started
+            self._phase_started += paused_for
+            self._pause_started = None
+            self.ctx.log.info("Circle countdown resumed after %.3fs.", paused_for)
+        return self._pause_started if self._pause_started is not None else now
+
     def _update_timer(self) -> None:
         if self.day is None or self.phase is None or self._phase_started is None:
             return
         now = time.monotonic()
-        self._advance_phases(now)
-        elapsed = now - self._phase_started
+        effective_now = self._pause_clock(now)
+        self._advance_phases(effective_now)
+        elapsed = effective_now - self._phase_started
         periods = self.config.day_period_seconds.value
         day_elapsed = elapsed + (sum(periods[: int(self.phase)]) if self.day != 3 else 0)
         cue = self._audio.cues[f"day{self.day}"]

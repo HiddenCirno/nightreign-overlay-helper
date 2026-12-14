@@ -1,8 +1,13 @@
-"""Local pattern bridge server.
+"""Local bridge for the injected NightreignPatternBridge plugin.
 
-The injected `NightreignPatternBridge.dll` POSTs the current Kimi MMV219
-`pattern_id` here.  The map plugin queries the latest value and can use it as
-the authoritative pattern source, with screenshot recognition as fallback.
+Two isolated channels are served on the same loopback port:
+
+- ``/api/pattern``: Kimi MMV219 map pattern (change + 5 s keepalive)
+- ``/api/game``: DamageMeter pause state (1 s)
+
+The map plugin uses the pattern channel as the authoritative pattern source,
+with screenshot recognition as fallback.  The day timer uses the game channel
+to freeze its countdown while Kimi pauses the game or the ring.
 """
 
 from __future__ import annotations
@@ -18,13 +23,15 @@ from typing import Any
 log = logging.getLogger(__name__)
 
 DEFAULT_PORT = 38999
+GAME_FRESH_SECONDS = 2.5
 _lock = threading.Lock()
-_latest: dict[str, Any] | None = None
+_pattern: dict[str, Any] | None = None
+_game: dict[str, Any] | None = None
 _server: ThreadingHTTPServer | None = None
 _token = os.environ.get("NIGHTREIGN_BRIDGE_TOKEN", "")
 
 
-def _empty() -> dict[str, Any]:
+def _empty_pattern() -> dict[str, Any]:
     return {
         "schema": 1,
         "pattern_id": -1,
@@ -34,6 +41,39 @@ def _empty() -> dict[str, Any]:
         "extra": [],
         "received_at": 0.0,
     }
+
+
+def _empty_game() -> dict[str, Any]:
+    return {
+        "schema": 1,
+        "available": False,
+        "source": "damage-meter-log",
+        "ring_paused": None,
+        "ring_seconds": None,
+        "game_paused": None,
+        "game_seconds": None,
+        "session": None,
+        "log_path": None,
+        "updated_at": 0,
+        "received_at": 0.0,
+    }
+
+
+def _optional_bool(value: Any) -> bool | None:
+    return None if value is None else bool(value)
+
+
+def _optional_int(value: Any) -> int | None:
+    if value is None:
+        return None
+    try:
+        return max(0, int(value))
+    except (TypeError, ValueError):
+        return None
+
+
+def _optional_str(value: Any) -> str | None:
+    return None if value is None else str(value)
 
 
 class _Handler(BaseHTTPRequestHandler):
@@ -46,61 +86,96 @@ class _Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
-    def do_GET(self) -> None:
-        if self.path != "/api/pattern":
-            self._reply(404, {"error": "not found"})
-            return
-        with _lock:
-            payload = dict(_latest) if _latest is not None else _empty()
-        self._reply(200, payload)
-
-    def do_POST(self) -> None:
-        if self.path != "/api/pattern":
-            self._reply(404, {"error": "not found"})
-            return
-        if _token and self.headers.get("X-Bridge-Token", "") != _token:
-            self._reply(403, {"error": "bad token"})
-            return
+    def _read_body(self) -> dict[str, Any] | None:
         try:
             length = int(self.headers.get("Content-Length", "0"))
         except ValueError:
             self._reply(400, {"error": "bad length"})
-            return
+            return None
         if length <= 0 or length > 64 * 1024:
             self._reply(400, {"error": "bad body"})
-            return
+            return None
         try:
             payload = json.loads(self.rfile.read(length).decode("utf-8"))
         except (UnicodeDecodeError, json.JSONDecodeError):
             self._reply(400, {"error": "bad json"})
-            return
+            return None
         if not isinstance(payload, dict):
             self._reply(400, {"error": "object required"})
-            return
+            return None
+        return payload
+
+    def _store_pattern(self, payload: dict[str, Any]) -> None:
         try:
             pattern_id = int(payload.get("pattern_id", -1))
         except (TypeError, ValueError):
             self._reply(400, {"error": "bad pattern_id"})
             return
-        valid = bool(payload.get("valid", pattern_id >= 0))
-        source = str(payload.get("source", "unknown"))
         extra = payload.get("extra", [])
         if not isinstance(extra, list):
             extra = []
         stored = {
             "schema": int(payload.get("schema", 1)),
             "pattern_id": pattern_id,
-            "valid": valid,
-            "source": source,
+            "valid": bool(payload.get("valid", pattern_id >= 0)),
+            "source": str(payload.get("source", "unknown")),
             "updated_at": int(payload.get("updated_at", time.time())),
             "extra": extra,
             "received_at": time.time(),
         }
         with _lock:
-            global _latest
-            _latest = stored
-        log.debug("pattern bridge: %s", stored)
+            global _pattern
+            _pattern = stored
+        log.debug("pattern bridge pattern: %s", stored)
         self._reply(200, {"ok": True})
+
+    def _store_game(self, payload: dict[str, Any]) -> None:
+        stored = {
+            "schema": int(payload.get("schema", 1)),
+            "available": bool(payload.get("available", False)),
+            "source": str(payload.get("source", "damage-meter-log")),
+            "ring_paused": _optional_bool(payload.get("ring_paused")),
+            "ring_seconds": _optional_int(payload.get("ring_seconds")),
+            "game_paused": _optional_bool(payload.get("game_paused")),
+            "game_seconds": _optional_int(payload.get("game_seconds")),
+            "session": _optional_str(payload.get("session")),
+            "log_path": _optional_str(payload.get("log_path")),
+            "updated_at": int(payload.get("updated_at", time.time())),
+            "received_at": time.time(),
+        }
+        with _lock:
+            global _game
+            _game = stored
+        log.debug("pattern bridge game: %s", stored)
+        self._reply(200, {"ok": True})
+
+    def do_GET(self) -> None:
+        if self.path == "/api/pattern":
+            with _lock:
+                payload = dict(_pattern) if _pattern is not None else _empty_pattern()
+            self._reply(200, payload)
+            return
+        if self.path == "/api/game":
+            with _lock:
+                payload = dict(_game) if _game is not None else _empty_game()
+            self._reply(200, payload)
+            return
+        self._reply(404, {"error": "not found"})
+
+    def do_POST(self) -> None:
+        if self.path not in ("/api/pattern", "/api/game"):
+            self._reply(404, {"error": "not found"})
+            return
+        if _token and self.headers.get("X-Bridge-Token", "") != _token:
+            self._reply(403, {"error": "bad token"})
+            return
+        payload = self._read_body()
+        if payload is None:
+            return
+        if self.path == "/api/pattern":
+            self._store_pattern(payload)
+        else:
+            self._store_game(payload)
 
     def log_message(self, fmt: str, *args: Any) -> None:
         log.debug("pattern bridge: " + fmt, *args)
@@ -149,14 +224,15 @@ def port() -> int | None:
 
 
 def latest() -> dict[str, Any] | None:
+    """Latest pattern payload, kept for compatibility."""
     with _lock:
-        return dict(_latest) if _latest is not None else None
+        return dict(_pattern) if _pattern is not None else None
 
 
 def latest_extra() -> dict[str, str]:
-    """Flatten the latest ``extra`` array into a key/value mapping."""
+    """Flatten the latest pattern ``extra`` array into a key/value mapping."""
     with _lock:
-        payload = dict(_latest) if _latest is not None else None
+        payload = dict(_pattern) if _pattern is not None else None
     if payload is None or not payload.get("valid"):
         return {}
     items = payload.get("extra", [])
@@ -169,35 +245,35 @@ def latest_extra() -> dict[str, str]:
     }
 
 
-def game_state() -> dict[str, bool | int | None]:
-    """Kimi DamageMeter pause state carried in ``extra``.
+def latest_game() -> dict[str, Any] | None:
+    with _lock:
+        return dict(_game) if _game is not None else None
 
-    ``None`` means the plugin has not reported that field yet; callers must
-    not treat it as ``False``.
+
+def game_state(max_age: float = GAME_FRESH_SECONDS) -> dict[str, Any] | None:
+    """Current pause state, or ``None`` when unavailable/stale.
+
+    Callers must treat ``None`` as unknown and leave their timers unchanged.
     """
-    extra = latest_extra()
-
-    def flag(key: str) -> bool | None:
-        value = extra.get(key)
-        return None if value is None else value == "1"
-
-    def seconds(key: str) -> int | None:
-        try:
-            return int(extra[key])
-        except (KeyError, ValueError):
-            return None
-
+    with _lock:
+        payload = _game
+    if payload is None or not payload.get("available"):
+        return None
+    if time.time() - float(payload.get("received_at", 0.0)) > max_age:
+        return None
     return {
-        "ring_paused": flag("game.ring_paused"),
-        "ring_seconds": seconds("game.ring_pause_seconds"),
-        "game_paused": flag("game.paused"),
-        "game_seconds": seconds("game.pause_seconds"),
+        "ring_paused": payload.get("ring_paused"),
+        "ring_seconds": payload.get("ring_seconds"),
+        "game_paused": payload.get("game_paused"),
+        "game_seconds": payload.get("game_seconds"),
+        "session": payload.get("session"),
+        "received_at": payload.get("received_at"),
     }
 
 
 def latest_pattern(max_age: float = 10.0) -> int | None:
     with _lock:
-        payload = _latest
+        payload = _pattern
         if payload is None:
             return None
         if not payload.get("valid"):

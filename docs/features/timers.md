@@ -30,7 +30,9 @@
 
 ### 依赖
 
-`requires=("capture", "hud", "input", "region", "audio")`，音频采集是可选依赖 `audio_capture`。
+`requires=("capture", "hud", "input", "region", "audio")`，音频采集和地图识别是可选依赖 `audio_capture`、`map_detect`。
+
+基米数据桥可用时，`day_timer` 通过 `PauseStateApi` 读取 `/api/game`：`game_paused` 或 `ring_paused` 为真时冻结本地倒计时，恢复后把暂停时长补回 `_phase_started`。暂停状态只提供冻结/恢复边沿，剩余时间仍由本地单调时钟计算；状态新鲜度约 2.5 秒，过期或缺失时视为未知并恢复走秒，不回退到视觉识别。
 
 ### 数据流
 
