@@ -135,6 +135,7 @@ class MapDetectPlugin(Plugin):
         self._manual_overlay: ManualFilterOverlay | None = None
         self._controls: MapControlsOverlay | None = None
         self._detector: MapDetector | None = None
+        self._bridge_missing_id: int | None = None
         self._executor: ThreadPoolExecutor | None = None
         self._active = False
         self._busy = False
@@ -1024,6 +1025,16 @@ class MapDetectPlugin(Plugin):
                             (p for p in self._detector.info.patterns if p.id == bridge_id),
                             None,
                         )
+                        if bridge_pattern is None and bridge_id != self._bridge_missing_id:
+                            self.ctx.log.warning(
+                                "Pattern bridge reported #%s, but it is not in the %s map data; "
+                                "select MMV-2.19 and fully restart the overlay.",
+                                bridge_id,
+                                self._game_version,
+                            )
+                            self._bridge_missing_id = bridge_id
+                        elif bridge_pattern is not None:
+                            self._bridge_missing_id = None
                     if bridge_pattern is not None:
                         # The Kimi pattern is authoritative; skip visual
                         # terrain/nightlord matching and draw that pattern.
